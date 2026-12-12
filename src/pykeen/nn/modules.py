@@ -1523,7 +1523,7 @@ class RotatEInteraction(NormBasedInteraction[FloatTensor, FloatTensor, FloatTens
             # |h * r - t| = |h - conj(r) * t|
             t = t * torch.conj(r)
 
-        return negative_norm(h - t, p=2, power_norm=False)
+        return negative_norm(h - t, p=self.p, power_norm=self.power_norm)
 
 
 @parse_docdata

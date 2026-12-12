@@ -313,7 +313,23 @@ class RotatETests(cases.InteractionTestCase):
         # check for unit modulus
         assert torch.allclose(r.abs(), torch.ones_like(r.abs()))
         d = h * r - t
-        return -(d.abs() ** 2).sum(dim=-1).sqrt()
+        instance = self.instance
+        assert isinstance(instance, pykeen.nn.modules.RotatEInteraction)
+        if instance.power_norm:
+            return -(d.abs() ** instance.p).sum(dim=-1)
+        return -((d.abs() ** instance.p).sum(dim=-1) ** (1 / instance.p))
+
+
+class RotatEL1Tests(RotatETests):
+    """Tests for RotatE interaction function with the L1 distance used by [sun2019]_."""
+
+    kwargs: ClassVar[Mapping[str, Any]] = {"p": 1}
+
+
+class RotatEPowerNormTests(RotatETests):
+    """Tests for RotatE interaction function with the squared L2 distance."""
+
+    kwargs: ClassVar[Mapping[str, Any]] = {"p": 2, "power_norm": True}
 
 
 class TransDTests(cases.TranslationalInteractionTests):
