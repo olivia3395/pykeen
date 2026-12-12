@@ -51,16 +51,20 @@ class KG2ESimilarity(nn.Module, abc.ABC):
 class ExpectedLikelihood(KG2ESimilarity):
     r"""Compute the similarity based on expected likelihood.
 
-    Denoting :math:`\mu = \mu_e - \mu_r` and :math:`\Sigma = \Sigma_e + \Sigma_t`, it is
-    given by
+    Denoting :math:`\mu = \mu_e - \mu_r` and :math:`\Sigma = \Sigma_e + \Sigma_r`, it is
+    given by the log of the expected likelihood
 
     .. math::
 
         sim(\mathcal{N}(\mu_e, \Sigma_e),~\mathcal{N}(\mu_r, \Sigma_r)))
-        = \frac{1}{2} \left(
+        = \log \int \mathcal{N}(x; \mu_e, \Sigma_e) \mathcal{N}(x; \mu_r, \Sigma_r) dx
+        = \log \mathcal{N}(0; \mu, \Sigma)
+        = -\frac{1}{2} \left(
             \mu^T\Sigma^{-1}\mu
             + \log \det \Sigma + d \log (2 \pi)
         \right)
+
+    i.e., larger values indicate more similar distributions.
     """
 
     def forward(self, h: GaussianDistribution, r: GaussianDistribution, t: GaussianDistribution) -> FloatTensor:  # noqa: D102
@@ -69,13 +73,14 @@ class ExpectedLikelihood(KG2ESimilarity):
 
         #: a = \mu^T\Sigma^{-1}\mu
         safe_sigma = at_least_eps(var)
-        sim = batched_dot(a=safe_sigma.reciprocal(), b=(mean**2))
+        energy = batched_dot(a=safe_sigma.reciprocal(), b=(mean**2))
 
         #: b = \log \det \Sigma
-        sim = sim + safe_sigma.log().sum(dim=-1)
+        energy = energy + safe_sigma.log().sum(dim=-1)
         if not self.exact:
-            return sim
-        return sim + sim.shape[-1] * math.log(2.0 * math.pi)
+            return -energy
+        # note: the dimension has to be taken from the representations, since the last dimension was reduced above
+        return -0.5 * (energy + mean.shape[-1] * math.log(2.0 * math.pi))
 
 
 class NegativeKullbackLeiblerDivergence(KG2ESimilarity):

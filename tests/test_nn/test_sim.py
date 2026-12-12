@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Literal
 import torch
 from unittest_templates import GenericTestCase
 
-from pykeen.nn.sim import NegativeKullbackLeiblerDivergence
+from pykeen.nn.sim import ExpectedLikelihood, NegativeKullbackLeiblerDivergence
 from pykeen.typing import GaussianDistribution
 from pykeen.utils import calculate_broadcasted_elementwise_result_shape
 
@@ -122,3 +122,37 @@ class KullbackLeiblerDivergenceKG2ESimilarityTests(GenericTestCase[NegativeKullb
         h, r, t = (self._get(name=name) for name in ("h", "r", "t"))
         sim = self.instance(h=h, r=r, t=t)
         assert (sim <= 0).all()
+
+
+class ExpectedLikelihoodKG2ESimilarityTests(GenericTestCase[ExpectedLikelihood]):
+    """Tests for the vectorized computation of the expected likelihood similarity."""
+
+    batch_size: int = 2
+    num_heads: int = 3
+    num_relations: int = 5
+    num_tails: int = 7
+    d: int = 11
+
+    cls = ExpectedLikelihood
+    kwargs: ClassVar[Mapping[str, Any]] = {"exact": True}
+
+    _get = KullbackLeiblerDivergenceKG2ESimilarityTests._get
+
+    def test_against_torch_builtin(self):
+        """Compare value against the log-density computed by torch.distributions."""
+        h, r, t = (self._get(name=name) for name in ("h", "r", "t"))
+        sim = self.instance(h=h, r=r, t=t)
+        # log int N(x; mu_e, Sigma_e) N(x; mu_r, Sigma_r) dx = log N(0; mu_e - mu_r, Sigma_e + Sigma_r)
+        mean = h.mean - t.mean - r.mean
+        var = h.diagonal_covariance + t.diagonal_covariance + r.diagonal_covariance
+        expected = torch.distributions.Normal(loc=mean, scale=var.sqrt()).log_prob(torch.zeros_like(mean)).sum(dim=-1)
+        assert sim.shape == expected.shape
+        assert torch.allclose(sim, expected), f"Difference: {(sim - expected).abs()}"
+
+    def test_translation_is_most_similar(self):
+        """Check that a perfect translation, h - t = r, is more similar than a perturbed one."""
+        r = self._get(name="r")
+        t = self._get(name="t")
+        h = GaussianDistribution(mean=r.mean + t.mean, diagonal_covariance=t.diagonal_covariance)
+        h_perturbed = GaussianDistribution(mean=h.mean + 1.0, diagonal_covariance=h.diagonal_covariance)
+        assert (self.instance(h=h, r=r, t=t) > self.instance(h=h_perturbed, r=r, t=t)).all()
